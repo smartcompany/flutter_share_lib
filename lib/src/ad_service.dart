@@ -46,6 +46,9 @@ class AdService {
   String? _bannerAdId;
   String? _downloadUrl;
 
+  /// The last `/api/settings` response as loaded by [loadSettings].
+  Map<String, dynamic>? _settings;
+
   // ios_ads / android_ads 키 → ref.{platform} 의 동일 키로 유닛 ID 조회
   Map<String, String> _adUnitIdByType = {};
   Map<String, int> _adsConfig = {}; // {"initial_ad": 10, "rewarded_ad": 1}
@@ -64,9 +67,14 @@ class AdService {
 
   String? get rewardedAdId => _rewardedAdId;
   String? get initialAdId => _initialAdId;
+
   /// `ios_banner_ad` / `android_banner_ad` → `ref` 필드명 → 실제 유닛 ID (USDTSignal 동일)
   String? get bannerAdId => _bannerAdId;
   String? get downloadUrl => _downloadUrl;
+
+  /// The whole `/api/settings` response from the last [loadSettings], for
+  /// app-specific keys this service doesn't read itself. Null before load.
+  Map<String, dynamic>? get settings => _settings;
 
   /// 다음에 쓸 광고가 이미 로드되어 있으면 true.
   bool get isAdReady =>
@@ -136,6 +144,7 @@ class AdService {
       }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
+      _settings = data;
 
       // ios_ads 또는 android_ads 설정 확인
       String? adsConfigKey;
