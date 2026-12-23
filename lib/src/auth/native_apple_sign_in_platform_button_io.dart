@@ -3,8 +3,10 @@ import 'dart:math' show min;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:sign_in_with_apple/sign_in_with_apple.dart';
 
-/// iOS만 [UiKitView] + `ASAuthorizationAppleIDButton` (Apple HIG 시스템 버튼).
+/// iOS: [UiKitView] + `ASAuthorizationAppleIDButton` (Apple HIG 시스템 버튼).
+/// macOS: sign_in_with_apple 패키지의 [SignInWithAppleButton] (같은 HIG 모양).
 class ShareLibNativeAppleSignInButton extends StatefulWidget {
   const ShareLibNativeAppleSignInButton({
     super.key,
@@ -43,6 +45,7 @@ class _ShareLibNativeAppleSignInButtonState
 
   @override
   Widget build(BuildContext context) {
+    if (Platform.isMacOS) return _buildMacButton();
     if (!Platform.isIOS) {
       return const SizedBox.shrink();
     }
@@ -65,6 +68,33 @@ class _ShareLibNativeAppleSignInButtonState
               },
               creationParamsCodec: const StandardMessageCodec(),
               onPlatformViewCreated: _onPlatformViewCreated,
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildMacButton() {
+    final style = switch (widget.style) {
+      1 => SignInWithAppleButtonStyle.white,
+      2 => SignInWithAppleButtonStyle.whiteOutlined,
+      _ => SignInWithAppleButtonStyle.black,
+    };
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final cap = widget.maxButtonWidth;
+        final w = cap == null
+            ? constraints.maxWidth
+            : min(constraints.maxWidth, cap);
+        return Center(
+          child: SizedBox(
+            width: w,
+            child: SignInWithAppleButton(
+              onPressed: widget.onPressed,
+              height: widget.height,
+              style: style,
+              borderRadius: BorderRadius.circular(widget.cornerRadius),
             ),
           ),
         );

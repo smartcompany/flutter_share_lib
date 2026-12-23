@@ -675,9 +675,11 @@ class _AuthScreenState<T> extends State<AuthScreen<T>> {
                         ),
                       if (showKakaoLogin) const SizedBox(height: 12),
 
-                      // 애플 로그인 (iOS만) — HIG: UIKit ASAuthorizationAppleIDButton (플랫폼 뷰)
+                      // 애플 로그인 (iOS·macOS) — HIG 시스템 버튼 (iOS 플랫폼 뷰, macOS Flutter 위젯)
                       if (config.enableAppleLogin &&
-                          Theme.of(context).platform == TargetPlatform.iOS)
+                          (Theme.of(context).platform == TargetPlatform.iOS ||
+                              Theme.of(context).platform ==
+                                  TargetPlatform.macOS))
                         Opacity(
                           opacity: _isSocialLoading ? 0.55 : 1,
                           child: IgnorePointer(
@@ -713,7 +715,9 @@ class _AuthScreenState<T> extends State<AuthScreen<T>> {
                           ),
                         ),
                       if (config.enableAppleLogin &&
-                          Theme.of(context).platform == TargetPlatform.iOS)
+                          (Theme.of(context).platform == TargetPlatform.iOS ||
+                              Theme.of(context).platform ==
+                                  TargetPlatform.macOS))
                         const SizedBox(height: 12),
 
                       // 구글 로그인 — Google Identity 브랜딩 가이드 (공식 G 마크 + outlined light)
