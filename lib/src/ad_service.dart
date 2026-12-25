@@ -62,6 +62,24 @@ class AdService {
   RewardedAd? _preloadedRewarded;
   InterstitialAd? _preloadedInterstitial;
   String? _preloadedType;
+  DateTime? _preloadedAt;
+
+  /// AdMob 광고는 로드 후 약 1시간만 유효하다. 넘긴 광고는 표시에 실패한다.
+  static const _preloadLifetime = Duration(minutes: 50);
+
+  /// 미리 로드 실패 시 다시 시도하는 간격. 다 쓰면 다음 [preloadAd] 호출까지 멈춘다.
+  static const _preloadRetryDelays = [
+    Duration(seconds: 30),
+    Duration(minutes: 2),
+    Duration(minutes: 5),
+  ];
+  int _preloadRetries = 0;
+  Timer? _preloadRetryTimer;
+
+  /// 마지막 [showAd]에서 난 로드/표시 오류 (`load:3`, `show:1` 형식). 없었으면 null.
+  /// 재시도로 광고가 표시되어도 남아 있어, 앱이 원인을 기록할 수 있다.
+  String? get lastAdError => _lastAdError;
+  String? _lastAdError;
   bool _isPreloading = false;
   Completer<bool>? _preloadCompleter;
 
@@ -76,9 +94,15 @@ class AdService {
   /// app-specific keys this service doesn't read itself. Null before load.
   Map<String, dynamic>? get settings => _settings;
 
-  /// 다음에 쓸 광고가 이미 로드되어 있으면 true.
+  /// 다음에 쓸 광고가 이미 로드되어 있고 아직 유효하면 true.
   bool get isAdReady =>
-      _preloadedRewarded != null || _preloadedInterstitial != null;
+      (_preloadedRewarded != null || _preloadedInterstitial != null) &&
+      !_isPreloadExpired;
+
+  bool get _isPreloadExpired {
+    final at = _preloadedAt;
+    return at != null && DateTime.now().difference(at) > _preloadLifetime;
+  }
 
   /// config 키 이름에 `rewarded` 가 포함되면 RewardedAd, 아니면 InterstitialAd.
   static bool _isRewardedAdType(String adType) =>
@@ -401,6 +425,7 @@ class AdService {
     _preloadedRewarded = null;
     _preloadedInterstitial = null;
     _preloadedType = null;
+    _preloadedAt = null;
   }
 
   ({String? adUnitId, bool isRewarded}) _resolveAdUnit(String? adType) {
@@ -422,7 +447,15 @@ class AdService {
   /// 다음에 보여줄 광고를 백그라운드에서 미리 로드합니다.
   ///
   /// 앱 시작 직·광고 종료 후 호출하면, 분석 진입 시 대기 시간을 줄일 수 있습니다.
-  Future<bool> preloadAd() async {
+  /// 실패하면 간격을 늘려 가며 몇 번 더 시도합니다.
+  Future<bool> preloadAd() {
+    _preloadRetries = 0;
+    return _preload();
+  }
+
+  Future<bool> _preload() async {
+    _preloadRetryTimer?.cancel();
+    _preloadRetryTimer = null;
     if (_isPreloading) {
       return _preloadCompleter?.future ?? Future.value(isAdReady);
     }
@@ -460,6 +493,7 @@ class AdService {
               _clearPreloadedAds();
               _preloadedRewarded = ad;
               _preloadedType = peekType;
+              _preloadedAt = DateTime.now();
               debugPrint('✅ [AdService] rewarded preload 완료');
               _finishPreload(true);
             },
@@ -478,6 +512,7 @@ class AdService {
               _clearPreloadedAds();
               _preloadedInterstitial = ad;
               _preloadedType = peekType;
+              _preloadedAt = DateTime.now();
               debugPrint('✅ [AdService] interstitial preload 완료');
               _finishPreload(true);
             },
@@ -510,7 +545,15 @@ class AdService {
     _preloadCompleter = null;
     if (completer != null && !completer.isCompleted) {
       completer.complete(success);
+      if (!success) _schedulePreloadRetry();
     }
+  }
+
+  void _schedulePreloadRetry() {
+    if (_preloadRetries >= _preloadRetryDelays.length) return;
+    final delay = _preloadRetryDelays[_preloadRetries++];
+    _preloadRetryTimer?.cancel();
+    _preloadRetryTimer = Timer(delay, () => unawaited(_preload()));
   }
 
   void _scheduleNextPreload() {
@@ -688,6 +731,8 @@ class AdService {
         _scheduleNextPreload();
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
+        debugPrint('❌ [AdService] 표시 실패: $error');
+        _lastAdError = 'show:${error.code}';
         ad.dispose();
         onAdFailedToShow?.call();
         _scheduleNextPreload();
@@ -717,6 +762,8 @@ class AdService {
         _scheduleNextPreload();
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
+        debugPrint('❌ [AdService] 표시 실패: $error');
+        _lastAdError = 'show:${error.code}';
         ad.dispose();
         onAdFailedToShow?.call();
         _scheduleNextPreload();
@@ -728,7 +775,8 @@ class AdService {
   /// 광고 타입에 따라 자동으로 전면 광고 또는 보상형 광고 표시
   ///
   /// [preloadAd]로 미리 로드된 광고가 있으면 즉시 표시하고,
-  /// 없으면 그 시점에 로드합니다. 닫힌 뒤에는 다음 광고를 preload합니다.
+  /// 없으면 그 시점에 로드합니다. 미리 로드한 광고가 오래되었거나 표시에
+  /// 실패하면 새로 로드해 한 번 더 시도합니다. 닫힌 뒤에는 다음 광고를 preload합니다.
   ///
   /// [onAdDismissed] 광고가 닫힌 후 호출되는 콜백
   /// [onAdFailedToShow] 광고 표시 실패 시 호출되는 콜백 (선택사항)
@@ -740,6 +788,7 @@ class AdService {
     Function(RewardItem)? onUserEarnedReward,
   }) async {
     debugPrint('🔍 [AdService] showAd 호출 (자동 타입 결정)');
+    _lastAdError = null;
 
     // preload 중이면 잠시 기다려 캐시를 우선 사용
     if (_isPreloading && _preloadCompleter != null) {
@@ -768,17 +817,36 @@ class AdService {
       return;
     }
 
+    Future<void> loadAndShow() => _loadAndShow(
+          adUnitId: adUnitId,
+          isRewarded: isRewarded,
+          onAdDismissed: onAdDismissed,
+          onAdFailedToShow: onAdFailedToShow,
+          onAdShown: onAdShown,
+          onUserEarnedReward: onUserEarnedReward,
+        );
+    void retryWithFreshAd() {
+      debugPrint('🔄 [AdService] preloaded 광고 표시 실패 → 새로 로드');
+      unawaited(loadAndShow());
+    }
+
+    if (_isPreloadExpired) {
+      debugPrint('⌛ [AdService] preloaded 광고 만료 → 폐기 후 로드');
+      _clearPreloadedAds();
+    }
+
     // Preloaded 광고가 타입에 맞으면 즉시 표시
     if (_isCompatiblePreload(nextAdType)) {
       if (isRewarded && _preloadedRewarded != null) {
         final ad = _preloadedRewarded!;
         _preloadedRewarded = null;
         _preloadedType = null;
+        _preloadedAt = null;
         debugPrint('⚡ [AdService] preloaded rewarded 즉시 표시');
         _attachAndShowRewarded(
           ad,
           onAdDismissed: onAdDismissed,
-          onAdFailedToShow: onAdFailedToShow,
+          onAdFailedToShow: retryWithFreshAd,
           onAdShown: onAdShown,
           onUserEarnedReward: onUserEarnedReward,
         );
@@ -788,11 +856,12 @@ class AdService {
         final ad = _preloadedInterstitial!;
         _preloadedInterstitial = null;
         _preloadedType = null;
+        _preloadedAt = null;
         debugPrint('⚡ [AdService] preloaded interstitial 즉시 표시');
         _attachAndShowInterstitial(
           ad,
           onAdDismissed: onAdDismissed,
-          onAdFailedToShow: onAdFailedToShow,
+          onAdFailedToShow: retryWithFreshAd,
           onAdShown: onAdShown,
         );
         return;
@@ -805,6 +874,17 @@ class AdService {
       _clearPreloadedAds();
     }
 
+    await loadAndShow();
+  }
+
+  Future<void> _loadAndShow({
+    required String adUnitId,
+    required bool isRewarded,
+    required VoidCallback onAdDismissed,
+    VoidCallback? onAdFailedToShow,
+    VoidCallback? onAdShown,
+    Function(RewardItem)? onUserEarnedReward,
+  }) async {
     debugPrint(
       '🔍 [AdService] 광고 로드 시작: adUnitId=$adUnitId, isRewarded=$isRewarded',
     );
@@ -825,6 +905,7 @@ class AdService {
           },
           onAdFailedToLoad: (error) {
             debugPrint('❌ [AdService] rewarded 로드 실패: $error');
+            _lastAdError = 'load:${error.code}';
             onAdFailedToShow?.call();
             _scheduleNextPreload();
           },
@@ -845,6 +926,7 @@ class AdService {
           },
           onAdFailedToLoad: (error) {
             debugPrint('❌ [AdService] interstitial 로드 실패: $error');
+            _lastAdError = 'load:${error.code}';
             onAdFailedToShow?.call();
             _scheduleNextPreload();
           },
