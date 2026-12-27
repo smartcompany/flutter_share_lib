@@ -719,8 +719,10 @@ class AdService {
     required VoidCallback onAdDismissed,
     VoidCallback? onAdFailedToShow,
     VoidCallback? onAdShown,
+    OnPaidEventCallback? onAdPaid,
     Function(RewardItem)? onUserEarnedReward,
   }) {
+    ad.onPaidEvent = onAdPaid;
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (ad) {
         onAdShown?.call();
@@ -751,7 +753,9 @@ class AdService {
     required VoidCallback onAdDismissed,
     VoidCallback? onAdFailedToShow,
     VoidCallback? onAdShown,
+    OnPaidEventCallback? onAdPaid,
   }) {
+    ad.onPaidEvent = onAdPaid;
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdShowedFullScreenContent: (ad) {
         onAdShown?.call();
@@ -781,10 +785,13 @@ class AdService {
   /// [onAdDismissed] 광고가 닫힌 후 호출되는 콜백
   /// [onAdFailedToShow] 광고 표시 실패 시 호출되는 콜백 (선택사항)
   /// [onUserEarnedReward] 보상형 광고 시 사용자가 보상을 획득했을 때 호출되는 콜백 (선택사항)
+  /// [onAdPaid] 광고 노출로 번 금액을 AdMob이 알려줄 때 호출되는 콜백 (선택사항).
+  /// AdMob 계정에서 '노출 수준 광고 수익'이 켜져 있어야 온다.
   Future<void> showAd({
     required VoidCallback onAdDismissed,
     VoidCallback? onAdFailedToShow,
     VoidCallback? onAdShown,
+    OnPaidEventCallback? onAdPaid,
     Function(RewardItem)? onUserEarnedReward,
   }) async {
     debugPrint('🔍 [AdService] showAd 호출 (자동 타입 결정)');
@@ -823,6 +830,7 @@ class AdService {
           onAdDismissed: onAdDismissed,
           onAdFailedToShow: onAdFailedToShow,
           onAdShown: onAdShown,
+          onAdPaid: onAdPaid,
           onUserEarnedReward: onUserEarnedReward,
         );
     void retryWithFreshAd() {
@@ -848,6 +856,7 @@ class AdService {
           onAdDismissed: onAdDismissed,
           onAdFailedToShow: retryWithFreshAd,
           onAdShown: onAdShown,
+          onAdPaid: onAdPaid,
           onUserEarnedReward: onUserEarnedReward,
         );
         return;
@@ -863,6 +872,7 @@ class AdService {
           onAdDismissed: onAdDismissed,
           onAdFailedToShow: retryWithFreshAd,
           onAdShown: onAdShown,
+          onAdPaid: onAdPaid,
         );
         return;
       }
@@ -883,6 +893,7 @@ class AdService {
     required VoidCallback onAdDismissed,
     VoidCallback? onAdFailedToShow,
     VoidCallback? onAdShown,
+    OnPaidEventCallback? onAdPaid,
     Function(RewardItem)? onUserEarnedReward,
   }) async {
     debugPrint(
@@ -900,6 +911,7 @@ class AdService {
               onAdDismissed: onAdDismissed,
               onAdFailedToShow: onAdFailedToShow,
               onAdShown: onAdShown,
+              onAdPaid: onAdPaid,
               onUserEarnedReward: onUserEarnedReward,
             );
           },
@@ -922,6 +934,7 @@ class AdService {
               onAdDismissed: onAdDismissed,
               onAdFailedToShow: onAdFailedToShow,
               onAdShown: onAdShown,
+              onAdPaid: onAdPaid,
             );
           },
           onAdFailedToLoad: (error) {
